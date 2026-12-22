@@ -79,6 +79,14 @@ export class ProjectFiles {
 			errorOnExist: true,
 			overwrite: false,
 		});
+		if (process.platform === 'darwin') {
+			// The copy creates symbolic links with default permissions on macOS.
+			for (const entry of expected) {
+				if (entry.kind === 'link') {
+					Fs.lchmodSync(Path.join(destination, entry.path), entry.mode);
+				}
+			}
+		}
 		this.verify(destination, expected);
 		this.verify(root, expected);
 	}
