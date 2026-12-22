@@ -23,6 +23,32 @@ import type { AgentProcess, OperationOptions, OperationRecord } from '../src/ope
 
 class RenameOperationTest {
 	static register(): void {
+		Test('rename and restore preserve restrictive symbolic link permissions on macOS', {
+			skip: process.platform !== 'darwin',
+		}, async (context) => {
+			const record = this._fixture(context);
+			const linkName = 'config-link';
+			const target = '../missing-config.toml';
+			const originalLink = Path.join(record.options.from, linkName);
+			Fs.symlinkSync(target, originalLink);
+			Fs.lchmodSync(originalLink, 0o700);
+
+			const result = await RenameOperation.execute(record);
+			Assert.equal(result.state, 'complete', result.error);
+			for (const root of [Path.join(record.directory, 'project'), record.options.to]) {
+				const link = Path.join(root, linkName);
+				Assert.equal(Fs.readlinkSync(link), target);
+				Assert.equal(Fs.lstatSync(link).mode & 0o777, 0o700);
+			}
+
+			const completed = OperationJournal.read(record.directory);
+			completed.action = 'restore';
+			const restored = await RenameOperation.execute(completed);
+			Assert.equal(restored.state, 'rolled_back', restored.error);
+			Assert.equal(Fs.readlinkSync(originalLink), target);
+			Assert.equal(Fs.lstatSync(originalLink).mode & 0o777, 0o700);
+		});
+
 		Test('large individual transcripts and project files rename and restore without whole-file reads', (context) => {
 			const record = this._fixture(context);
 			const source = `
